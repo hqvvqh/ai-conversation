@@ -1,0 +1,10 @@
+{
+  "goal": "Implement a thread-safe token-bucket HTTP rate limiter middleware returning HTTP 429 with Retry-After header and passing all unit tests",
+  "extra_task": "Keep zero external runtime dependencies and cover concurrent burst behavior in tests.",
+  "interval_seconds": 30,
+  "max_rounds": 5,
+  "foreground_max_wait_minutes": 10,
+  "builder": "claude",
+  "reviewer": "gemini",
+  "created": "2026-12-12T09:00:00"
+}
