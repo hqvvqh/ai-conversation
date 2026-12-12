@@ -105,7 +105,7 @@ class SetupConversationTests(unittest.TestCase):
 class WaitForTurnTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.project = Path(self._tmp.name) / "proj"
+        self.project = Path(self._tmp.name).resolve() / "proj"
         self.project.mkdir()
         res = run_py(
             SETUP_SCRIPT,
