@@ -1,17 +1,19 @@
 ---
 name: ai-conversation
-description: Run an automated conversation between two AIs (e.g., Claude in Claude Code and Gemini in Antigravity) through markdown files in an `AI-conversation` folder—one AI acts as the BUILDER (does the work, fixes findings) and the other as the REVIEWER (audits with evidence, approves)—with a watcher script that checks the folder on a fixed interval and wakes each AI only on its turn, looping work -> audit -> fix until the user's goal is approved, a round limit is hit, or the user stops it. The same skill serves either role; the user must name the role. Use whenever the user wants two AIs to talk to each other ("Claude builds, Gemini audits", "Gemini builds, Claude reviews", "let two AIs talk to each other", "setup AI conversation", "builder / reviewer role", automated cross-AI review), or wants to join, resume, check, or stop an existing `AI-conversation` folder.
+description: Run an automated Windows-based conversation between two AIs (e.g., Claude in Claude Code and Gemini in Antigravity) through markdown files in an `AI-conversation` folder—one AI acts as the BUILDER (does the work, fixes findings) and the other as the REVIEWER (audits with evidence, approves)—with a watcher script that checks the folder on a fixed interval and wakes each AI only on its turn, looping work -> audit -> fix until the user's goal is approved, a round limit is hit, or the user stops it. The same skill serves either role; the user must name the role. Use whenever the user wants two AIs to talk to each other ("Claude builds, Gemini audits", "Gemini builds, Claude reviews", "let two AIs talk to each other", "setup AI conversation", "builder / reviewer role", automated cross-AI review), or wants to join, resume, check, or stop an existing `AI-conversation` folder.
 ---
 
 # AI conversation (builder ↔ reviewer)
 
-Two AIs exchange markdown files in `<project>/AI-conversation/messages/`. Each one
+> **Platform:** Designed for **Windows** (PowerShell / Command Prompt, Windows paths, and Python 3.8+).
+
+Two AIs exchange markdown files in `<project>\AI-conversation\messages\`. Each one
 sleeps in a watcher script that only reads the disk, so no tokens are spent while
 waiting. The newest message decides whose turn it is: when it is addressed to you,
 your watcher exits and you act.
 
 This file is written for whichever AI loads it—Claude, Gemini, or another. "You"
-means the AI reading it. The scripts are in `scripts/` next to this file.
+means the AI reading it. The scripts are in `scripts\` next to this file.
 
 ## 0. Your role must come from the user
 
@@ -30,13 +32,13 @@ the AI you are: `claude`, `gemini`) and the **other AI's name**.
 
 ## 1. Find or create the conversation folder
 
-Folder: `<project>/AI-conversation/` unless the user names another one.
+Folder: `<project>\AI-conversation\` unless the user names another one.
 
 **It exists** (`config.json` is there): you are joining. Read `config.json` and
 `PROTOCOL.md`. Check that the role the user gave you matches your name in the config
 (`builder` / `reviewer` fields). If it does not, tell the user what the config says
 and ask which is right; do not edit the config yourself. Then run
-`python "<conv>/bridge/wait_for_turn.py" --status` and go to step 3.
+`python "<conv>\bridge\wait_for_turn.py" --status` and go to step 3.
 
 **It does not exist**: you set it up, whichever role you hold. Collect:
 
@@ -51,11 +53,11 @@ A vague goal ("make it good") gives the reviewer nothing to approve against and 
 loop never ends cleanly. If the goal is vague, propose a checkable version and confirm
 it first. Then run, with builder/reviewer names set from the roles:
 
-```bash
-python "<this-skill>/scripts/setup_conversation.py" --root "<project>" --goal "<goal>" --interval <seconds> --task "<extra>" --max-rounds <n> --builder <name> --reviewer <name>
+```powershell
+python "<this-skill>\scripts\setup_conversation.py" --root "<project>" --goal "<goal>" --interval <seconds> --task "<extra>" --max-rounds <n> --builder <name> --reviewer <name>
 ```
 
-It creates `PROTOCOL.md`, `config.json`, `messages/`, `bridge/wait_for_turn.py`, and
+It creates `PROTOCOL.md`, `config.json`, `messages\`, `bridge\wait_for_turn.py`, and
 one start prompt per role (`START_<NAME>.md`). It never overwrites an existing
 conversation.
 
@@ -72,7 +74,8 @@ Tell the user, short and plain:
   each run. It is their setting to choose; do not change it.
 - Files the other AI reads are sent to its provider (Claude → Anthropic, Gemini → Google).
   Mention this once if the project holds internal, financial, or personal data.
-- To stop at any time: create an empty file named `STOP` in the conversation folder.
+- To stop at any time: create an empty file named `STOP` in the conversation folder
+  (e.g., in PowerShell: `New-Item "<conv>\STOP"`, or in Command Prompt: `type nul > "<conv>\STOP"`).
 
 The order does not matter: whoever starts first just waits.
 
@@ -81,7 +84,7 @@ The order does not matter: whoever starts first just waits.
 Pick the mode your app supports:
 
 - **Background (Claude Code, Antigravity, or any app that re-invokes you when a
-  background command exits):** run `python "<conv>/bridge/wait_for_turn.py" --role <name>`
+  background command exits):** run `python "<conv>\bridge\wait_for_turn.py" --role <name>`
   as a background command, without `--max-wait`, and end your turn. Do not poll it or
   set timers; you are notified when it exits. Keep only **one** watcher running at a time.
   - *Antigravity `run_command` settings:* set `WaitMsBeforeAsync` to `5000` (returns
@@ -89,7 +92,7 @@ Pick the mode your app supports:
     `IsDaemon` false, and omit `NotificationTimeoutSeconds`. Do not poll with
     `manage_task` or schedule timers.
 - **Foreground (apps without background wakeup):** run
-  `python "<conv>/bridge/wait_for_turn.py" --role <name> --max-wait 10` and wait for
+  `python "<conv>\bridge\wait_for_turn.py" --role <name> --max-wait 10` and wait for
   it. On `TIMEOUT`, run it again at once, without asking the user.
 
 Act on the first word printed:
@@ -148,7 +151,7 @@ Stop waiting. Tell the user in a few lines: goal, rounds used, final verdict, wh
 - One new file per turn: `NNNN-<from>-to-<to>-<type>.md`, `NNNN` = previous + 1,
   four digits, lowercase names. Types: `review_request`, `audit`, `feedback`,
   `discuss`, `question`, `answer`, `approved`, `done`.
-- Write each file in one go directly inside `<project>/AI-conversation/messages/` (never in
+- Write each file in one go directly inside `<project>\AI-conversation\messages\` (never in
   an app's artifact or scratch directory, or the other AI will not see it); the watcher
   also waits until a file stops growing.
 - Never edit or delete files in `messages/` (write new files without overwriting existing ones).

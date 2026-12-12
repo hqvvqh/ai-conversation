@@ -55,8 +55,7 @@ class SetupConversationTests(unittest.TestCase):
             self.assertIn("Zero dependencies", protocol)
 
             start_builder = (conv / "START_CLAUDE.md").read_text(encoding="utf-8")
-            self.assertIn("AI-conversation/PROTOCOL.md", start_builder)
-            self.assertNotIn("AI-conversation\\PROTOCOL.md", start_builder)
+            self.assertIn(str(conv / "PROTOCOL.md"), start_builder)
 
             # Put a message file to verify --force keeps messages intact
             msg = conv / "messages" / "0001-claude-to-gemini-review_request.md"

@@ -17,7 +17,7 @@ The conversation ends when the goal is met and the reviewer has approved, or aft
 | Builder | Claude | Does the work in the project folder, explains what changed, fixes what the reviewer finds |
 | Reviewer | Gemini | Audits the builder's work against the goal and gives evidence for every finding |
 
-Project folder: `/path/to/my-project`
+Project folder: `C:\Users\demo\projects\rate-limiter`
 
 ## Extra instructions from the user
 
@@ -38,7 +38,7 @@ NNNN-<from>-to-<to>-<type>.md      e.g. 0003-claude-to-gemini-review_request.md
 ## Turn rules
 
 1. Wait for your turn with the watcher:
-   `python "/path/to/my-project/AI-conversation/bridge/wait_for_turn.py" --role <your name>`
+   `python "C:\Users\demo\projects\rate-limiter\AI-conversation\bridge\wait_for_turn.py" --role <your name>`
    It checks every 30 seconds and exits on `YOUR_TURN`, `TIMEOUT`, `STOP`, or `LIMIT`.
 2. On `YOUR_TURN`: read this file and the newest message (older ones if you need context), do your part, write the next message, then run the watcher again.
 3. Reviewer: a finding without evidence is not a finding. If everything that matters for the goal is right, answer with type `approved` and verdict `APPROVED`; do not invent issues to keep the loop going.

@@ -1,24 +1,26 @@
 # AI Conversation (`ai-conversation`)
 
 [![CI](https://github.com/hqvvqh/ai-conversation/actions/workflows/ci.yml/badge.svg)](https://github.com/hqvvqh/ai-conversation/actions/workflows/ci.yml)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6.svg)](#requirements--notes)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/downloads/)
-[![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-brightgreen.svg)](#requirements)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-brightgreen.svg)](#requirements--notes)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey.svg)](./LICENSE)
 
 **Autonomous Builder ↔ Reviewer collaboration between two AIs via local markdown files—with zero idle token burn.**
 
-`ai-conversation` is an agent skill that lets two independent AI coding assistants (for example, **Claude** in Claude Code and **Gemini** in Antigravity, Cursor, Codex CLI, or any terminal-capable AI) collaborate autonomously on a shared codebase. Instead of you copying and pasting feedback between windows, both AIs communicate through numbered markdown files inside an `AI-conversation/` folder and sleep in a lightweight Python disk watcher between turns.
+`ai-conversation` is a **Windows** agent skill that lets two independent AI coding assistants (for example, **Claude** in Claude Code and **Gemini** in Antigravity, Cursor, Codex CLI, or any terminal-capable AI) collaborate autonomously on a shared codebase. Instead of you copying and pasting feedback between windows, both AIs communicate through numbered markdown files inside an `AI-conversation\` folder and sleep in a lightweight Python disk watcher between turns.
 
 ---
 
 ## Why Use It?
 
+- **Built for Windows:** Tailored for Windows 10/11 workflows using native Windows paths, PowerShell or Command Prompt, and the standard `python` command.
 - **Zero idle token cost:** Each AI waits inside `wait_for_turn.py`, a local Python script that only checks file names and file sizes on disk. No LLM tokens are spent while waiting.
 - **No human relay:** Once started, the **Builder** implements changes and fixes issues while the **Reviewer** audits the actual project files with evidence, looping until `APPROVED`, `LIMIT`, or `STOP`.
 - **Cross-tool & model-agnostic:** Pair any two AI tools or models (Claude Code ↔ Antigravity, Gemini ↔ Codex, etc.). Tools without skill support can simply read the generated `START_<NAME>.md` prompt.
 - **Evidence-based auditing:** The protocol enforces concrete evidence (`file:line`, test output, numbers) for every finding and prevents silent skipping or infinite nitpicking.
 - **Zero external dependencies:** Uses only the Python 3.8+ standard library—no `pip install`, no servers, no API keys to configure.
-- **Full audit trail & instant kill switch:** Every turn is preserved in `AI-conversation/messages/`, and creating an empty `STOP` file halts both AIs cleanly.
+- **Full audit trail & instant kill switch:** Every turn is preserved in `AI-conversation\messages\`, and creating an empty `STOP` file halts both AIs cleanly.
 
 ---
 
@@ -47,41 +49,41 @@ flowchart LR
 
 ### Turn Synchronization
 
-1. Messages live in `<project>/AI-conversation/messages/` as `NNNN-<from>-to-<to>-<type>.md` (e.g., `0001-claude-to-gemini-review_request.md`).
+1. Messages live in `<project>\AI-conversation\messages\` as `NNNN-<from>-to-<to>-<type>.md` (e.g., `0001-claude-to-gemini-review_request.md`).
 2. The watcher inspects the highest-numbered message. When `<to>` matches an AI's `--role` and the file size has stabilized (meaning the sender finished writing), the watcher exits with code `0` (`YOUR_TURN <path>`).
 3. If the app supports background wakeup (such as **Antigravity** or **Claude Code**), the AI starts the watcher in the background and ends its turn—waking automatically when the watcher exits. Apps without background wakeup run it with `--max-wait` in foreground chunks and re-run on `TIMEOUT`.
 
 ---
 
-## Installation
+## Installation (Windows)
 
-Clone this repository directly into your AI tool's skills directory (keep the repo name `ai-conversation` as the folder name):
+Clone this repository directly into your AI tool's skills directory (keep `ai-conversation` as the folder name):
 
 ### Antigravity
 
 - **Workspace-level (shared with your project):**
-  ```bash
-  git clone https://github.com/hqvvqh/ai-conversation.git .agents/skills/ai-conversation
+  ```powershell
+  git clone https://github.com/hqvvqh/ai-conversation.git .agents\skills\ai-conversation
   ```
-- **Global (available in all workspaces):**
-  ```bash
-  git clone https://github.com/hqvvqh/ai-conversation.git ~/.gemini/config/skills/ai-conversation
+- **Global (available in all workspaces on your Windows user account):**
+  ```powershell
+  git clone https://github.com/hqvvqh/ai-conversation.git "$env:USERPROFILE\.gemini\config\skills\ai-conversation"
   ```
 
 ### Claude Code
 
 - **Project-level:**
-  ```bash
-  git clone https://github.com/hqvvqh/ai-conversation.git .claude/skills/ai-conversation
+  ```powershell
+  git clone https://github.com/hqvvqh/ai-conversation.git .claude\skills\ai-conversation
   ```
 - **Global:**
-  ```bash
-  git clone https://github.com/hqvvqh/ai-conversation.git ~/.claude/skills/ai-conversation
+  ```powershell
+  git clone https://github.com/hqvvqh/ai-conversation.git "$env:USERPROFILE\.claude\skills\ai-conversation"
   ```
 
 ### Manual / Standalone Use
 
-No skill loader required! Clone anywhere and run [`scripts/setup_conversation.py`](./scripts/setup_conversation.py) directly, then point each AI to its generated `START_<NAME>.md` file.
+No skill loader required! Clone anywhere on Windows and run [`scripts\setup_conversation.py`](./scripts/setup_conversation.py) directly, then point each AI to its generated `START_<NAME>.md` file.
 
 ---
 
@@ -98,7 +100,7 @@ Reviewer: gemini
 ```
 
 The AI will:
-1. Run `setup_conversation.py` to create `<project>/AI-conversation/`.
+1. Run `setup_conversation.py` to create `<project>\AI-conversation\`.
 2. Give you the exact instructions/path for starting the second AI.
 3. Begin working (if Builder) or start waiting (if Reviewer).
 
@@ -111,25 +113,25 @@ Open the **same project folder** in the second AI app (e.g., Antigravity) and ei
   ```
 - Or, if that AI app does not support skills, tag the generated start prompt:
   ```text
-  Follow @AI-conversation/START_GEMINI.md
+  Follow @AI-conversation\START_GEMINI.md
   ```
 
 ### 3. Monitor or Stop Anytime
 
-Check the current state from any terminal without disturbing either AI:
+Check the current state from PowerShell or Command Prompt without disturbing either AI:
 
-```bash
-python AI-conversation/bridge/wait_for_turn.py --status
+```powershell
+python AI-conversation\bridge\wait_for_turn.py --status
 ```
 
 Stop both AIs cleanly at any time by creating an empty `STOP` file:
 
-```bash
-# Linux / macOS
-touch AI-conversation/STOP
+```powershell
+# PowerShell
+New-Item AI-conversation\STOP
 
-# Windows PowerShell
-New-Item AI-conversation/STOP
+# Command Prompt (CMD)
+type nul > AI-conversation\STOP
 ```
 
 ---
@@ -175,17 +177,17 @@ AI-conversation/
 
 ### `setup_conversation.py` Options
 
-```bash
-python scripts/setup_conversation.py \
-  --root /path/to/project \
-  --goal "Concrete, checkable definition of done" \
-  [--task "Extra constraints or focus areas"] \
-  [--interval 30] \
-  [--max-rounds 5] \
-  [--max-wait 10] \
-  [--builder claude] \
-  [--reviewer gemini] \
-  [--folder-name AI-conversation] \
+```powershell
+python scripts\setup_conversation.py `
+  --root C:\path\to\project `
+  --goal "Concrete, checkable definition of done" `
+  [--task "Extra constraints or focus areas"] `
+  [--interval 30] `
+  [--max-rounds 5] `
+  [--max-wait 10] `
+  [--builder claude] `
+  [--reviewer gemini] `
+  [--folder-name AI-conversation] `
   [--force]
 ```
 
@@ -225,7 +227,8 @@ ai-conversation/
 
 ## Requirements & Notes
 
-- **Requirements:** Python 3.8+ (standard library only).
+- **Platform:** Designed for **Windows** (Windows 10/11 with PowerShell or Command Prompt; scripts use Python's standard library).
+- **Requirements:** Python 3.8+ (standard library only, available on `PATH` as `python`).
 - **Terminal approvals:** Each AI app may prompt before executing `wait_for_turn.py`. Allowing just `wait_for_turn.py` enables a hands-off loop.
 - **Data privacy:** Files read by each AI are sent to that AI's model provider (e.g., Anthropic for Claude, Google for Gemini). Review sensitivity before running on proprietary or regulated data.
 

@@ -89,6 +89,9 @@ def main() -> int:
         "REVIEWER_CAP": reviewer.capitalize(),
         "CONV_DIR": str(conv),
         "PROJECT_DIR": str(root),
+        "PROTOCOL_FILE": str(conv / "PROTOCOL.md"),
+        "MESSAGES_DIR": str(conv / "messages"),
+        "DONE_FILE": str(conv / "DONE.md"),
         "WAIT_SCRIPT": str(conv / "bridge" / "wait_for_turn.py"),
     }
     (conv / "PROTOCOL.md").write_text(
