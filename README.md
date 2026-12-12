@@ -1,6 +1,6 @@
 # AI Conversation (`ai-conversation`)
 
-[![CI](https://github.com/quocviethoang411/ai-conversation/actions/workflows/ci.yml/badge.svg)](https://github.com/quocviethoang411/ai-conversation/actions/workflows/ci.yml)
+[![CI](https://github.com/hqvvqh/ai-conversation/actions/workflows/ci.yml/badge.svg)](https://github.com/hqvvqh/ai-conversation/actions/workflows/ci.yml)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/downloads/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-brightgreen.svg)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey.svg)](./LICENSE)
@@ -61,22 +61,22 @@ Clone this repository directly into your AI tool's skills directory (keep the re
 
 - **Workspace-level (shared with your project):**
   ```bash
-  git clone https://github.com/quocviethoang411/ai-conversation.git .agents/skills/ai-conversation
+  git clone https://github.com/hqvvqh/ai-conversation.git .agents/skills/ai-conversation
   ```
 - **Global (available in all workspaces):**
   ```bash
-  git clone https://github.com/quocviethoang411/ai-conversation.git ~/.gemini/config/skills/ai-conversation
+  git clone https://github.com/hqvvqh/ai-conversation.git ~/.gemini/config/skills/ai-conversation
   ```
 
 ### Claude Code
 
 - **Project-level:**
   ```bash
-  git clone https://github.com/quocviethoang411/ai-conversation.git .claude/skills/ai-conversation
+  git clone https://github.com/hqvvqh/ai-conversation.git .claude/skills/ai-conversation
   ```
 - **Global:**
   ```bash
-  git clone https://github.com/quocviethoang411/ai-conversation.git ~/.claude/skills/ai-conversation
+  git clone https://github.com/hqvvqh/ai-conversation.git ~/.claude/skills/ai-conversation
   ```
 
 ### Manual / Standalone Use
