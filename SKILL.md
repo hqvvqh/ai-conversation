@@ -34,11 +34,12 @@ the AI you are: `claude`, `gemini`) and the **other AI's name**.
 
 Folder: `<project>\AI-conversation\` unless the user names another one.
 
-**It exists** (`config.json` is there): you are joining. Read `config.json` and
+**It exists** (`config.json` is there): run
+`python "<conv>\bridge\wait_for_turn.py" --status`. If its `stopped` line is not `no`, that
+conversation is over: go to step 7. Otherwise you are joining. Read `config.json` and
 `PROTOCOL.md`. Check that the role the user gave you matches your name in the config
 (`builder` / `reviewer` fields). If it does not, tell the user what the config says
-and ask which is right; do not edit the config yourself. Then run
-`python "<conv>\bridge\wait_for_turn.py" --status` and go to step 3.
+and ask which is right; do not edit the config yourself. Then go to step 3.
 
 **It does not exist**: you set it up, whichever role you hold. Collect:
 
@@ -146,6 +147,21 @@ Then go back to step 3.
 
 Stop waiting. Tell the user in a few lines: goal, rounds used, final verdict, where
 `DONE.md` is, and any findings left open. The full exchange stays in `messages/`.
+
+## 7. After the end: start a new conversation or continue the old one
+
+Do the one the user asked for. If that is not clear, ask.
+
+- **New goal:** collect the inputs in step 1 and run the same setup command with `--new`.
+  It renames the old folder to `AI-conversation-<timestamp>`, so nothing is lost, and
+  creates a fresh one. Then go to step 2.
+- **Continue after `STOP`:** delete the `STOP` file and go to step 3. The newest message
+  still decides whose turn it is.
+- **Continue after `LIMIT`:** the builder goes first. Note the open points in `DONE.md`,
+  delete that file, and raise the limit (`--force` keeps every setting you leave out):
+  `python "<this-skill>\scripts\setup_conversation.py" --root "<project>" --force --max-rounds <higher>`.
+  Then act on the last `audit` as in step 4b. The reviewer waits again once the new
+  `review_request` exists; until then the old `done` message still stops its watcher.
 
 ## Message rules (also in PROTOCOL.md)
 

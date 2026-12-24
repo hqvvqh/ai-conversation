@@ -134,6 +134,12 @@ New-Item AI-conversation\STOP
 type nul > AI-conversation\STOP
 ```
 
+### 4. Start Again or Continue
+
+- **New goal in the same project:** ask either AI to start a new conversation. It runs `setup_conversation.py` with `--new`, which renames the old folder to `AI-conversation-<timestamp>` and creates a fresh one.
+- **After `STOP`:** delete the `STOP` file and tell both AIs to continue.
+- **After the round limit:** tell the builder to continue with a higher round limit. Restart the reviewer once the builder has written its next `review_request`.
+
 ---
 
 ## Live Example Walkthrough
@@ -188,8 +194,13 @@ python scripts\setup_conversation.py `
   [--builder claude] `
   [--reviewer gemini] `
   [--folder-name AI-conversation] `
-  [--force]
+  [--new | --force]
 ```
+
+If the folder already exists, setup stops unless you pass one of these:
+
+- `--new` renames the old folder to `AI-conversation-<timestamp>` and creates a fresh one.
+- `--force` rewrites the setup files in place. Settings you leave out, including `--goal`, keep their current value. Messages, `DONE.md`, and `STOP` are not touched.
 
 ### `wait_for_turn.py` Exit Codes
 

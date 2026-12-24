@@ -3,10 +3,12 @@
 Usage:
   python setup_conversation.py --root <project folder> --goal "..." [--interval 30]
          [--task "..."] [--max-rounds 5] [--builder claude] [--reviewer gemini]
-         [--folder-name AI-conversation] [--max-wait 10] [--force]
+         [--folder-name AI-conversation] [--max-wait 10] [--new | --force]
 
-Creates (stdlib only, safe to re-run: refuses to overwrite an existing conversation
-unless --force):
+An existing conversation is never overwritten unless you say how: --new archives its folder
+and starts over, --force rewrites its setup files and keeps every setting you leave out.
+
+Creates (stdlib only):
   AI-conversation/
     PROTOCOL.md          goal, roles, rules, message format (both AIs read this)
     config.json          interval, limits, roles
@@ -36,7 +38,7 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser()
     p.add_argument("--root", required=True, help="project folder that will hold the conversation folder")
-    p.add_argument("--goal", required=True, help="what 'done' means for this project")
+    p.add_argument("--goal", help="what 'done' means for this project (optional only with --force)")
     p.add_argument("--task", default="", help="extra instructions for the AIs (optional)")
     p.add_argument("--interval", type=int, default=30, help="seconds between checks")
     p.add_argument("--max-rounds", type=int, default=5, help="max builder->reviewer round trips")
@@ -45,8 +47,28 @@ def main() -> int:
     p.add_argument("--builder", default="claude")
     p.add_argument("--reviewer", default="gemini")
     p.add_argument("--folder-name", default="AI-conversation")
-    p.add_argument("--force", action="store_true", help="overwrite PROTOCOL/config/bridge of an existing folder")
+    existing = p.add_mutually_exclusive_group()
+    existing.add_argument("--new", action="store_true",
+                          help="rename an existing folder to <folder-name>-<timestamp>, then create a fresh one")
+    existing.add_argument("--force", action="store_true",
+                          help="overwrite PROTOCOL/config/bridge of an existing folder; "
+                               "settings you leave out keep their current value")
     a = p.parse_args()
+
+    root = Path(a.root).resolve()
+    conv = root / a.folder_name
+    if a.force and (conv / "config.json").exists():
+        try:
+            old = json.loads((conv / "config.json").read_text(encoding="utf-8-sig"))
+        except ValueError as e:
+            p.error(f"cannot read the current settings: {e}. Repair {conv / 'config.json'}, "
+                    f"or delete it and run setup without --force")
+        p.set_defaults(goal=old["goal"], task=old["extra_task"], interval=old["interval_seconds"],
+                       max_rounds=old["max_rounds"], max_wait=old["foreground_max_wait_minutes"],
+                       builder=old["builder"], reviewer=old["reviewer"])
+        a = p.parse_args()
+    if not a.goal:
+        p.error("--goal is required")
 
     builder, reviewer = a.builder.lower(), a.reviewer.lower()
     if builder == reviewer:
@@ -55,11 +77,13 @@ def main() -> int:
         if not re.fullmatch("[a-z0-9]+", name):
             p.error(f"role name must be a-z and 0-9 only: {name!r}")
 
-    root = Path(a.root).resolve()
-    conv = root / a.folder_name
+    if a.new and conv.exists():
+        archive = conv.with_name(f"{conv.name}-{datetime.now():%Y%m%d-%H%M%S}")
+        conv.rename(archive)
+        print(f"ARCHIVED {archive}")
     if (conv / "config.json").exists() and not a.force:
-        print(f"EXISTS {conv}  (conversation already set up; use --force to rewrite setup files, "
-              f"messages are never deleted)")
+        print(f"EXISTS {conv}  (conversation already set up; use --new to archive it and start over, "
+              f"or --force to rewrite its setup files; messages are never deleted)")
         return 1
 
     (conv / "messages").mkdir(parents=True, exist_ok=True)
