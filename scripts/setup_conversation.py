@@ -16,6 +16,7 @@ unless --force):
 """
 import argparse
 import json
+import re
 import shutil
 import sys
 from datetime import datetime
@@ -51,8 +52,8 @@ def main() -> int:
     if builder == reviewer:
         p.error("--builder and --reviewer must differ")
     for name in (builder, reviewer):
-        if not name.isalnum():
-            p.error(f"role name must be letters/digits only: {name!r}")
+        if not re.fullmatch("[a-z0-9]+", name):
+            p.error(f"role name must be a-z and 0-9 only: {name!r}")
 
     root = Path(a.root).resolve()
     conv = root / a.folder_name

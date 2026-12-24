@@ -91,14 +91,16 @@ class SetupConversationTests(unittest.TestCase):
             )
             self.assertNotEqual(res_same.returncode, 0)
 
-            res_invalid = run_py(
-                SETUP_SCRIPT,
-                "--root", tmp,
-                "--goal", "Test",
-                "--builder", "claude-1",
-                "--reviewer", "gemini",
-            )
-            self.assertNotEqual(res_invalid.returncode, 0)
+            for name in ("claude-1", "việt"):
+                with self.subTest(name=name):
+                    res_invalid = run_py(
+                        SETUP_SCRIPT,
+                        "--root", tmp,
+                        "--goal", "Test",
+                        "--builder", name,
+                        "--reviewer", "gemini",
+                    )
+                    self.assertNotEqual(res_invalid.returncode, 0)
 
 
 class WaitForTurnTests(unittest.TestCase):
@@ -151,6 +153,58 @@ class WaitForTurnTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertTrue(res.stdout.startswith(f"YOUR_TURN {msg1}"))
 
+    def test_misnamed_message_is_reported_to_its_writer_only(self):
+        for name in (
+            "0001-claude-to-gemini-review-request.md",  # "-" instead of "_" in the type
+            "001-claude-to-gemini-review_request.md",  # three digits
+            "0001-claude-to-antigravity-review_request.md",  # recipient not in config.json
+        ):
+            with self.subTest(name=name):
+                msg = self.messages / name
+                msg.write_text("# Request\n", encoding="utf-8")
+
+                writer = run_py(self.wait_script, "--role", "claude", "--interval", "0", "--max-wait", "0.001")
+                self.assertEqual(writer.returncode, 5, writer.stdout)
+                self.assertTrue(writer.stdout.startswith("ERROR"))
+                self.assertIn(name, writer.stdout)
+
+                reader = run_py(self.wait_script, "--role", "gemini", "--interval", "0", "--max-wait", "0.001")
+                self.assertEqual(reader.returncode, 2, reader.stdout)
+
+                self.assertIn(name, run_py(self.wait_script, "--status").stdout)
+                msg.unlink()
+
+    def test_misnamed_file_already_replaced_by_a_valid_one_is_ignored(self):
+        (self.messages / "0001-claude-to-gemini-review-request.md").write_text("bad name", encoding="utf-8")
+        good = self.messages / "0001-claude-to-gemini-review_request.md"
+        good.write_text("# Request\n", encoding="utf-8")
+
+        res = run_py(self.wait_script, "--role", "gemini")
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertTrue(res.stdout.startswith(f"YOUR_TURN {good}"))
+
+    def test_unknown_role_is_an_error(self):
+        res = run_py(self.wait_script, "--role", "gemni", "--interval", "0", "--max-wait", "0.001")
+        self.assertEqual(res.returncode, 5, res.stdout)
+        self.assertTrue(res.stdout.startswith("ERROR"))
+        self.assertIn("gemini", res.stdout)
+
+    def test_unreadable_config_is_an_error_but_a_bom_is_not(self):
+        config = self.conv / "config.json"
+        text = config.read_text(encoding="utf-8")
+
+        config.write_text(text, encoding="utf-8-sig")  # what Windows PowerShell 5.1 writes for UTF8
+        res_bom = run_py(self.wait_script, "--role", "claude", "--interval", "0", "--max-wait", "0.001")
+        self.assertEqual(res_bom.returncode, 0, res_bom.stdout)
+
+        config.write_text(text.replace("\n}", ",\n}"), encoding="utf-8")  # trailing comma
+        for args in (("--role", "claude", "--interval", "0", "--max-wait", "0.001"), ("--status",)):
+            with self.subTest(args=args):
+                res = run_py(self.wait_script, *args)
+                self.assertEqual(res.returncode, 5, res.stdout)
+                self.assertTrue(res.stdout.startswith("ERROR"))
+                self.assertIn("config.json", res.stdout)
+
     def test_limit_and_approved_handling(self):
         # max_rounds = 2 -> max_msgs = 4
         (self.messages / "0001-claude-to-gemini-review_request.md").write_text("1", encoding="utf-8")
@@ -185,6 +239,7 @@ class WaitForTurnTests(unittest.TestCase):
         res_done_file = run_py(self.wait_script, "--role", "claude")
         self.assertEqual(res_done_file.returncode, 3)
         self.assertIn("DONE.md", res_done_file.stdout)
+        self.assertNotIn("goal reached", res_done_file.stdout)  # DONE.md also closes a LIMIT
 
         # STOP file
         (self.conv / "DONE.md").unlink()

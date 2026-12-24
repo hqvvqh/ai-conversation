@@ -16,6 +16,8 @@ Output (first word) and exit code:
   TIMEOUT            2   --max-wait passed with no turn: run the command again
   STOP <reason>      3   STOP or DONE.md exists, or the newest message is type done
   LIMIT <n>          4   max_rounds reached: write the final summary, then stop
+  ERROR <reason>     5   bad --role, unreadable config.json, or your last message file is
+                         misnamed: fix it, then run the command again
 """
 import argparse
 import json
@@ -30,19 +32,29 @@ NAME_RE = re.compile(r"^(\d{4})-([a-z0-9]+)-to-([a-z0-9]+)-([a-z0-9_]+)\.md$", r
 
 
 def load_config() -> dict:
-    try:
-        return json.loads((CONV / "config.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    # utf-8-sig: Windows PowerShell 5.1 puts a BOM in front of the UTF-8 files it writes
+    return json.loads((CONV / "config.json").read_text(encoding="utf-8-sig"))
 
 
-def messages() -> list:
+def error(reason: str) -> int:
+    print(f"ERROR {reason}", flush=True)
+    return 5
+
+
+def messages(names: tuple) -> list:
+    """Valid messages, oldest first. A file addressed to nobody in names is not valid."""
     out = []
     for f in MSG_DIR.glob("*.md"):
         m = NAME_RE.match(f.name)
-        if m:
+        if m and m.group(3).lower() in names:
             out.append((int(m.group(1)), m.group(2).lower(), m.group(3).lower(), m.group(4).lower(), f))
     return sorted(out)
+
+
+def misnamed(msgs: list) -> list:
+    """Numbered files newer than the last valid message: nobody would ever wake up for them."""
+    last = msgs[-1][0] if msgs else 0
+    return sorted(f.name for f in MSG_DIR.glob("[0-9]*") if int(re.match("[0-9]+", f.name).group()) > last)
 
 
 def stable(path: Path, wait: float = 1.5) -> bool:
@@ -59,14 +71,14 @@ def stop_reason(msgs: list):
     if (CONV / "STOP").exists():
         return "STOP file present (user stopped the conversation)"
     if (CONV / "DONE.md").exists():
-        return "DONE.md present (goal reached)"
+        return "DONE.md present (conversation closed; read it for the outcome)"
     if msgs and msgs[-1][3] == "done":
         return f"latest message {msgs[-1][4].name} is type done"
     return None
 
 
-def status(cfg: dict) -> None:
-    msgs = messages()
+def status(cfg: dict, names: tuple) -> None:
+    msgs = messages(names)
     print(f"folder   {CONV}")
     print(f"goal     {cfg.get('goal', '?')}")
     print(f"messages {len(msgs)}  (max rounds {cfg.get('max_rounds', '?')})")
@@ -76,33 +88,49 @@ def status(cfg: dict) -> None:
     else:
         print(f"latest   none  -> turn: {cfg.get('builder', 'builder')} (starts the work)")
     print(f"stopped  {stop_reason(msgs) or 'no'}")
+    for name in misnamed(msgs):
+        print(f"misnamed {name}  (wakes nobody until it is renamed)")
 
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    cfg = load_config()
     p = argparse.ArgumentParser()
     p.add_argument("--role", help="your name in the conversation, e.g. claude or gemini")
-    p.add_argument("--interval", type=int, default=cfg.get("interval_seconds", 30))
+    p.add_argument("--interval", type=int, help="seconds between checks (default: from config.json)")
     p.add_argument("--max-wait", type=float, default=0, help="minutes; 0 = wait forever")
     p.add_argument("--status", action="store_true")
     a = p.parse_args()
 
+    try:
+        cfg = load_config()
+    except (OSError, ValueError) as e:
+        return error(f"cannot read {CONV / 'config.json'}: {e}")
+    names = (cfg.get("builder"), cfg.get("reviewer"))
     if a.status:
-        status(cfg)
+        status(cfg, names)
         return 0
     if not a.role:
         p.error("--role is required")
     role = a.role.lower()
+    if role not in names:
+        return error(f"--role {role} is not in config.json (builder: {names[0]}, reviewer: {names[1]})")
+    interval = cfg.get("interval_seconds", 30) if a.interval is None else a.interval
     max_msgs = int(cfg.get("max_rounds", 5)) * 2
     deadline = time.time() + a.max_wait * 60 if a.max_wait > 0 else None
 
     while True:
-        msgs = messages()
+        msgs = messages(names)
         reason = stop_reason(msgs)
         if reason:
             print(f"STOP {reason}", flush=True)
             return 3
+        turn = msgs[-1][2] if msgs else names[0]
+        # A newer numbered file while it is still my turn is my own reply, misnamed.
+        bad = misnamed(msgs) if turn == role else []
+        if bad:
+            return error(f"{', '.join(bad)} in messages/ wakes nobody. If it is your message, rename it to "
+                         f"NNNN-<from>-to-<to>-<type>.md (names: {names[0]}, {names[1]}; type with _ not -); "
+                         f"if not, move it out of messages/. Then run this command again")
         if msgs:
             n, frm, to, typ, f = msgs[-1]
             if to == role and stable(f):
@@ -118,7 +146,7 @@ def main() -> int:
         if deadline and time.time() >= deadline:
             print("TIMEOUT no new message for you yet; run the same command again", flush=True)
             return 2
-        time.sleep(a.interval)
+        time.sleep(interval)
 
 
 if __name__ == "__main__":

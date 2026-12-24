@@ -27,7 +27,7 @@ Do nothing else until they answer. Do not infer the role from earlier chat, from
 AI you are, or from the folder's config: two AIs guessing the same role both wait
 forever, or both write at once and break the numbering.
 
-Also settle your **name** in the conversation (lowercase letters/digits, defaulting to
+Also settle your **name** in the conversation (only `a`-`z` and `0`-`9`, defaulting to
 the AI you are: `claude`, `gemini`) and the **other AI's name**.
 
 ## 1. Find or create the conversation folder
@@ -104,6 +104,7 @@ Act on the first word printed:
 | `TIMEOUT` | wait again | wait again |
 | `LIMIT` | step 4d | (never shown to the reviewer) |
 | `STOP` | step 6 | step 6 |
+| `ERROR` | fix what it says, then wait again | fix what it says, then wait again |
 
 Always write your reply before you wait again. The watcher wakes whoever the newest
 message is for, so waiting before replying wakes you on the same message.
@@ -160,7 +161,10 @@ Stop waiting. Tell the user in a few lines: goal, rounds used, final verdict, wh
 
 - **Nothing happens on the other side:** it was not started, or its app is waiting
   for a command approval. Run `--status` to see whose turn it is.
-- **A file the watcher ignores:** the name does not match the pattern. Rename it, or
-  send a `feedback` message quoting the rule.
+- **`ERROR` from the watcher:** it names the problem. Misnamed message: rename your file.
+  Unreadable `config.json`: repair the JSON syntax and keep the values. `--role` not in the
+  config: use the name `config.json` has for the role the user gave you (step 1).
+- **A file the watcher ignores:** a name that does not start with a number (`notes.md`) is
+  not a message. Rename it if it was meant to be one.
 - **Two files with the same number:** the higher-sorted name wins. Point it out in
   the next message so numbering continues cleanly.

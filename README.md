@@ -199,6 +199,7 @@ python scripts\setup_conversation.py `
 | `2` | `TIMEOUT` | `--max-wait` elapsed with no turn; foreground apps should re-run immediately |
 | `3` | `STOP <reason>` | `STOP` file exists, `DONE.md` exists, or newest message type is `done` |
 | `4` | `LIMIT <n>` | `max_rounds * 2` messages reached without approval; builder writes `DONE.md` and closes |
+| `5` | `ERROR <reason>` | `--role` is not in `config.json`, `config.json` is unreadable, or the message this AI just wrote is misnamed; fix it and re-run |
 
 ---
 
