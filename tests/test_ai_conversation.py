@@ -21,7 +21,7 @@ def run_py(script: Path, *args: str) -> subprocess.CompletedProcess:
 class SetupConversationTests(unittest.TestCase):
     def test_creates_expected_files_and_refuses_overwrite_without_force(self):
         with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp) / "my-project"
+            project = Path(tmp).resolve() / "my-project"
             project.mkdir()
 
             res = run_py(
