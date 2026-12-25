@@ -18,6 +18,7 @@ Creates (stdlib only):
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -26,12 +27,20 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE.parent / "assets"
+SETTINGS = {  # command-line option: its key in config.json
+    "goal": "goal",
+    "task": "extra_task",
+    "interval": "interval_seconds",
+    "max_rounds": "max_rounds",
+    "max_wait": "foreground_max_wait_minutes",
+    "builder": "builder",
+    "reviewer": "reviewer",
+}
 
 
 def fill(template: str, values: dict) -> str:
-    for key, val in values.items():
-        template = template.replace("{{" + key + "}}", str(val))
-    return template
+    # one pass, so {{...}} inside the user's own goal or task stays as written
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values[m.group(1)]), template)
 
 
 def main() -> int:
@@ -56,19 +65,26 @@ def main() -> int:
     a = p.parse_args()
 
     root = Path(a.root).resolve()
-    conv = root / a.folder_name
-    if a.force and (conv / "config.json").exists():
+    conv = Path(os.path.abspath(root / a.folder_name))
+    if not root.is_dir():
+        p.error(f"--root is not an existing folder: {root}")
+    if root not in conv.parents:
+        p.error("--folder-name must be a folder inside --root")
+
+    exists = (conv / "config.json").exists()
+    created = datetime.now().isoformat(timespec="seconds")
+    if exists and a.force:
         try:
             old = json.loads((conv / "config.json").read_text(encoding="utf-8-sig"))
-        except ValueError as e:
-            p.error(f"cannot read the current settings: {e}. Repair {conv / 'config.json'}, "
-                    f"or delete it and run setup without --force")
-        p.set_defaults(goal=old["goal"], task=old["extra_task"], interval=old["interval_seconds"],
-                       max_rounds=old["max_rounds"], max_wait=old["foreground_max_wait_minutes"],
-                       builder=old["builder"], reviewer=old["reviewer"])
+            created = old.get("created", created)
+        except (ValueError, AttributeError) as e:
+            p.error(f"cannot read the current settings: {e}. Repair {conv / 'config.json'} or start over with --new")
+        p.set_defaults(**{option: old[key] for option, key in SETTINGS.items() if key in old})
         a = p.parse_args()
     if not a.goal:
         p.error("--goal is required")
+    if min(a.interval, a.max_rounds, a.max_wait) < 1:
+        p.error("--interval, --max-rounds and --max-wait must be at least 1")
 
     builder, reviewer = a.builder.lower(), a.reviewer.lower()
     if builder == reviewer:
@@ -77,11 +93,14 @@ def main() -> int:
         if not re.fullmatch("[a-z0-9]+", name):
             p.error(f"role name must be a-z and 0-9 only: {name!r}")
 
-    if a.new and conv.exists():
+    if exists and a.new:
         archive = conv.with_name(f"{conv.name}-{datetime.now():%Y%m%d-%H%M%S}")
-        conv.rename(archive)
+        try:
+            conv.rename(archive)
+        except OSError as e:
+            p.error(f"cannot rename {conv}: {e}. Close the terminals and programs that use it, then try again")
         print(f"ARCHIVED {archive}")
-    if (conv / "config.json").exists() and not a.force:
+    elif exists and not a.force:
         print(f"EXISTS {conv}  (conversation already set up; use --new to archive it and start over, "
               f"or --force to rewrite its setup files; messages are never deleted)")
         return 1
@@ -90,16 +109,8 @@ def main() -> int:
     (conv / "bridge").mkdir(exist_ok=True)
     shutil.copy2(HERE / "wait_for_turn.py", conv / "bridge" / "wait_for_turn.py")
 
-    config = {
-        "goal": a.goal,
-        "extra_task": a.task,
-        "interval_seconds": a.interval,
-        "max_rounds": a.max_rounds,
-        "foreground_max_wait_minutes": a.max_wait,
-        "builder": builder,
-        "reviewer": reviewer,
-        "created": datetime.now().isoformat(timespec="seconds"),
-    }
+    config = {key: getattr(a, option) for option, key in SETTINGS.items()}
+    config.update(builder=builder, reviewer=reviewer, created=created)
     (conv / "config.json").write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
 
     values = {

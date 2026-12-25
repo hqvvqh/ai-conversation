@@ -2,11 +2,13 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SETUP_SCRIPT = REPO_ROOT / "scripts" / "setup_conversation.py"
+SAMPLE = REPO_ROOT / "examples" / "sample-conversation"
 
 
 def run_py(script: Path, *args: str) -> subprocess.CompletedProcess:
@@ -15,6 +17,7 @@ def run_py(script: Path, *args: str) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        timeout=60,  # a watcher that never returns must fail the test, not hang the run
     )
 
 
@@ -60,6 +63,8 @@ class SetupConversationTests(unittest.TestCase):
             # Put a message file to verify --force keeps messages intact
             msg = conv / "messages" / "0001-claude-to-gemini-review_request.md"
             msg.write_text("# Hello\n", encoding="utf-8")
+            cfg["created"] = "2026-01-01T00:00:00"
+            (conv / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
 
             res_no_force = run_py(
                 SETUP_SCRIPT,
@@ -83,6 +88,7 @@ class SetupConversationTests(unittest.TestCase):
             self.assertEqual(updated_cfg["extra_task"], "Zero dependencies")
             self.assertEqual(updated_cfg["interval_seconds"], 15)
             self.assertEqual(updated_cfg["max_rounds"], 3)
+            self.assertEqual(updated_cfg["created"], "2026-01-01T00:00:00")
 
     def test_new_archives_the_old_conversation_and_starts_fresh(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,6 +117,63 @@ class SetupConversationTests(unittest.TestCase):
             turn = run_py(conv / "bridge" / "wait_for_turn.py", "--role", "codex")
             self.assertEqual(turn.returncode, 0, turn.stdout)
             self.assertIn("no messages yet", turn.stdout)
+
+    def test_new_only_archives_a_conversation_inside_the_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "project"
+            (root / "docs").mkdir(parents=True)
+            (root / "docs" / "guide.md").write_text("mine", encoding="utf-8")
+            (root / "config.json").write_text("{}", encoding="utf-8")  # the project's own file
+
+            for name in (".", "", "..", "../other", str(Path(tmp).resolve())):
+                with self.subTest(folder_name=name):
+                    res = run_py(SETUP_SCRIPT, "--root", str(root), "--goal", "g", "--new", "--folder-name", name)
+                    self.assertEqual(res.returncode, 2, res.stdout)
+            self.assertEqual([d.name for d in Path(tmp).iterdir()], ["project"])
+            self.assertEqual(sorted(f.name for f in root.iterdir()), ["config.json", "docs"])
+
+            run_py(SETUP_SCRIPT, "--root", str(root), "--goal", "g", "--new", "--folder-name", "docs")
+            self.assertTrue((root / "docs" / "guide.md").is_file())
+
+    def test_rejects_a_missing_root_and_numbers_below_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for args in (
+                ("--root", str(Path(tmp) / "typo")),
+                ("--root", tmp, "--interval", "0"),
+                ("--root", tmp, "--max-rounds", "0"),
+                ("--root", tmp, "--max-wait", "-5"),
+            ):
+                with self.subTest(args=args):
+                    self.assertEqual(run_py(SETUP_SCRIPT, "--goal", "g", *args).returncode, 2)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_force_uses_defaults_for_settings_missing_from_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conv = Path(tmp).resolve() / "AI-conversation"
+            conv.mkdir()
+            (conv / "config.json").write_text('{"goal": "Old goal", "reviewer": "codex"}', encoding="utf-8")
+            res = run_py(SETUP_SCRIPT, "--root", tmp, "--force")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            cfg = json.loads((conv / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual((cfg["goal"], cfg["reviewer"], cfg["max_rounds"]), ("Old goal", "codex", 5))
+
+    def test_template_syntax_in_the_goal_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            goal = "Render {{TASK}} and {{INTERVAL}}"
+            self.assertEqual(run_py(SETUP_SCRIPT, "--root", tmp, "--goal", goal, "--task", "x").returncode, 0)
+            self.assertIn(goal, (Path(tmp) / "AI-conversation" / "PROTOCOL.md").read_text(encoding="utf-8"))
+
+    def test_sample_protocol_matches_what_setup_creates(self):
+        cfg = json.loads((SAMPLE / "config.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            run_py(SETUP_SCRIPT, "--root", str(root), "--goal", cfg["goal"], "--task", cfg["extra_task"])
+            conv = root / "AI-conversation"
+            demo = r"C:\Users\demo\projects\rate-limiter"
+            text = (conv / "PROTOCOL.md").read_text(encoding="utf-8")
+            text = text.replace(str(conv / "bridge" / "wait_for_turn.py"),
+                                demo + r"\AI-conversation\bridge\wait_for_turn.py").replace(str(root), demo)
+            self.assertEqual((SAMPLE / "PROTOCOL.md").read_text(encoding="utf-8").strip(), text.strip())
 
     def test_rejects_same_or_invalid_role_names(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -157,6 +220,19 @@ class WaitForTurnTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
+    def check(self, role: str) -> subprocess.CompletedProcess:
+        """One quick look by role's watcher."""
+        return run_py(self.wait_script, "--role", role, "--max-wait", "0.001")
+
+    def write(self, name: str, text: str = "x") -> Path:
+        path = self.messages / f"{name}.md"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def setup_again(self, *args: str) -> None:
+        res = run_py(SETUP_SCRIPT, "--root", str(self.project), *args)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
     def test_initial_turns_and_status(self):
         status = run_py(self.wait_script, "--status")
         self.assertEqual(status.returncode, 0)
@@ -190,6 +266,7 @@ class WaitForTurnTests(unittest.TestCase):
             "0001-claude-to-gemini-review-request.md",  # "-" instead of "_" in the type
             "001-claude-to-gemini-review_request.md",  # three digits
             "0001-claude-to-antigravity-review_request.md",  # recipient not in config.json
+            "0001-claude-to-claude-review_request.md",  # addressed to its own writer
         ):
             with self.subTest(name=name):
                 msg = self.messages / name
@@ -215,11 +292,71 @@ class WaitForTurnTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout)
         self.assertTrue(res.stdout.startswith(f"YOUR_TURN {good}"))
 
+    def test_reply_that_reuses_a_number_is_reported_to_its_writer(self):
+        self.write("0001-claude-to-gemini-review_request")
+        self.write("0002-gemini-to-claude-audit")
+        reply = self.write("0002-claude-to-gemini-review_request")
+
+        writer = self.check("claude")
+        self.assertEqual(writer.returncode, 5, writer.stdout)
+        self.assertIn(reply.name, writer.stdout)
+        self.assertNotIn("0002-gemini-to-claude-audit", writer.stdout)
+        self.assertIn(reply.name, run_py(self.wait_script, "--status").stdout)
+
+        reply.rename(self.messages / "0003-claude-to-gemini-review_request.md")
+        self.assertEqual(self.check("claude").returncode, 2)
+        self.assertTrue(self.check("gemini").stdout.startswith("YOUR_TURN"))
+
+    def test_empty_message_is_reported_to_its_writer(self):
+        for name in ("0001-claude-to-gemini-review_request", "0001-antigravity-to-gemini-review_request"):
+            with self.subTest(name=name):
+                msg = self.write(name, "")
+                writer = self.check("claude")
+                self.assertEqual(writer.returncode, 5, writer.stdout)
+                self.assertIn(msg.name, writer.stdout)
+                self.assertEqual(self.check("gemini").returncode, 2)
+                msg.unlink()
+
+    def test_another_ai_can_take_over_mid_conversation(self):
+        msg = self.write("0001-claude-to-gemini-review_request")
+        self.setup_again("--force", "--reviewer", "codex")
+        self.assertEqual(self.check("gemini").returncode, 5)
+        self.assertIn(msg.name, self.check("claude").stdout)
+        msg.rename(self.messages / "0001-claude-to-codex-review_request.md")
+        self.assertTrue(self.check("codex").stdout.startswith("YOUR_TURN"))
+
+    def test_waiting_watcher_follows_what_setup_changes(self):
+        def start_waiting() -> subprocess.Popen:
+            proc = subprocess.Popen([sys.executable, str(self.wait_script), "--role", "claude"],
+                                    stdout=subprocess.PIPE, encoding="utf-8")
+            time.sleep(3)  # long enough to be past its first look
+            return proc
+
+        self.setup_again("--force", "--max-rounds", "1")
+        self.write("0001-claude-to-gemini-review_request")
+        waiting = start_waiting()
+        self.setup_again("--force", "--max-rounds", "2")
+        self.write("0002-gemini-to-claude-audit")
+        self.assertTrue(waiting.communicate(timeout=30)[0].startswith("YOUR_TURN"))
+
+        self.write("0003-claude-to-gemini-review_request")
+        waiting = start_waiting()
+        self.setup_again("--new", "--goal", "Second goal")
+        self.assertTrue(waiting.communicate(timeout=30)[0].startswith("STOP"))
+        self.assertEqual(waiting.returncode, 3)
+
+    def test_max_wait_is_not_stretched_by_the_interval(self):
+        start = time.time()
+        res = run_py(self.wait_script, "--role", "gemini", "--interval", "30", "--max-wait", "0.001")
+        self.assertEqual(res.returncode, 2)
+        self.assertLess(time.time() - start, 15)
+
     def test_unknown_role_is_an_error(self):
         res = run_py(self.wait_script, "--role", "gemni", "--interval", "0", "--max-wait", "0.001")
         self.assertEqual(res.returncode, 5, res.stdout)
         self.assertTrue(res.stdout.startswith("ERROR"))
         self.assertIn("gemini", res.stdout)
+        self.assertEqual(run_py(self.wait_script).returncode, 5)  # no --role: must not look like TIMEOUT
 
     def test_unreadable_config_is_an_error_but_a_bom_is_not(self):
         config = self.conv / "config.json"
@@ -236,6 +373,14 @@ class WaitForTurnTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 5, res.stdout)
                 self.assertTrue(res.stdout.startswith("ERROR"))
                 self.assertIn("config.json", res.stdout)
+
+        for broken in ("[]", '{"goal": "g"}', text.replace('"max_rounds": 2', '"max_rounds": "two"')):
+            with self.subTest(config=broken):
+                config.write_text(broken, encoding="utf-8")
+                self.assertTrue(self.check("claude").stdout.startswith("ERROR"))
+
+        config.write_text(text.replace('"builder": "claude"', '"builder": "Claude"'), encoding="utf-8")
+        self.assertEqual(self.check("claude").returncode, 0)
 
     def test_limit_and_approved_handling(self):
         # max_rounds = 2 -> max_msgs = 4
@@ -258,26 +403,24 @@ class WaitForTurnTests(unittest.TestCase):
         self.assertEqual(approved_res.returncode, 0)
         self.assertTrue(approved_res.stdout.startswith(f"YOUR_TURN {msg4_approved}"))
 
-    def test_continue_after_limit_as_described_in_skill_md(self):
-        # max_rounds = 2, so four messages without approval end in LIMIT, then the builder closes
+    def test_continue_after_limit(self):
+        # max_rounds = 2, so four messages without approval end in LIMIT; the builder writes DONE.md
         for name in ("0001-claude-to-gemini-review_request", "0002-gemini-to-claude-audit",
-                     "0003-claude-to-gemini-review_request", "0004-gemini-to-claude-audit",
-                     "0005-claude-to-gemini-done"):
-            (self.messages / f"{name}.md").write_text(name, encoding="utf-8")
+                     "0003-claude-to-gemini-review_request", "0004-gemini-to-claude-audit"):
+            self.write(name)
         done = self.conv / "DONE.md"
         done.write_text("Goal not fully reached", encoding="utf-8")
 
         done.unlink()
-        res = run_py(SETUP_SCRIPT, "--root", str(self.project), "--force", "--max-rounds", "4")
-        self.assertEqual(res.returncode, 0, res.stderr)
+        self.setup_again("--force", "--max-rounds", "3")
         self.assertIn("Verify turn watcher", (self.conv / "PROTOCOL.md").read_text(encoding="utf-8"))
 
-        (self.messages / "0006-claude-to-gemini-review_request.md").write_text("6", encoding="utf-8")
-        reviewer = run_py(self.wait_script, "--role", "gemini")
-        self.assertTrue(reviewer.stdout.startswith("YOUR_TURN"), reviewer.stdout)
-        (self.messages / "0007-gemini-to-claude-audit.md").write_text("7", encoding="utf-8")
-        builder = run_py(self.wait_script, "--role", "claude")
-        self.assertTrue(builder.stdout.startswith("YOUR_TURN"), builder.stdout)
+        self.assertIn("YOUR_TURN", self.check("claude").stdout)  # picks up the last audit
+        self.assertEqual(self.check("gemini").returncode, 2)
+        self.write("0005-claude-to-gemini-review_request")
+        self.assertIn("YOUR_TURN", self.check("gemini").stdout)
+        self.write("0006-gemini-to-claude-audit")
+        self.assertTrue(self.check("claude").stdout.startswith("LIMIT 3 "))
 
     def test_stop_conditions(self):
         # done message
@@ -300,6 +443,10 @@ class WaitForTurnTests(unittest.TestCase):
         res_stop_file = run_py(self.wait_script, "--role", "claude")
         self.assertEqual(res_stop_file.returncode, 3)
         self.assertIn("STOP file present", res_stop_file.stdout)
+
+        # What Windows Explorer creates when it hides file extensions
+        (self.conv / "STOP").rename(self.conv / "STOP.txt")
+        self.assertEqual(self.check("claude").returncode, 3)
 
 
 if __name__ == "__main__":
