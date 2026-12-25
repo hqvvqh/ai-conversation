@@ -5,7 +5,7 @@ Contributions are welcome! Whether it is improving the protocol prompts, hardeni
 ## Principles
 
 - **Zero external dependencies:** `scripts/setup_conversation.py` and `scripts/wait_for_turn.py` use only the Python 3.8+ standard library so any environment can run them without installing packages.
-- **Cross-platform:** Keep templates, paths, and scripts working on Linux, macOS, and Windows.
+- **Windows first, portable scripts:** Docs and prompts target Windows (paths, PowerShell, the `python` command). The scripts must also pass the tests on Linux and macOS.
 - **English-first:** Keep `SKILL.md`, templates, scripts, and documentation in clear, concise English.
 - **Skill compatibility:** `SKILL.md`, `scripts/`, and `assets/` must remain at the repository root so users can clone the repository directly into a skills folder (`.agents/skills/ai-conversation` or `.claude/skills/ai-conversation`).
 
@@ -14,6 +14,8 @@ Contributions are welcome! Whether it is improving the protocol prompts, hardeni
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+If you change `assets/PROTOCOL.template.md`, make the same change in `examples/sample-conversation/PROTOCOL.md`. A test compares the two.
 
 ## Submitting a Pull Request
 

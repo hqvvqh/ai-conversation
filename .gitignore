@@ -8,4 +8,4 @@ venv/
 Thumbs.db
 *.swp
 *.swo
-AI-conversation/
+AI-conversation*/

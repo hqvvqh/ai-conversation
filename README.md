@@ -8,19 +8,19 @@
 
 **Autonomous Builder ↔ Reviewer collaboration between two AIs via local markdown files—with zero idle token burn.**
 
-`ai-conversation` is a **Windows** agent skill that lets two independent AI coding assistants (for example, **Claude** in Claude Code and **Gemini** in Antigravity, Cursor, Codex CLI, or any terminal-capable AI) collaborate autonomously on a shared codebase. Instead of you copying and pasting feedback between windows, both AIs communicate through numbered markdown files inside an `AI-conversation\` folder and sleep in a lightweight Python disk watcher between turns.
+`ai-conversation` is a **Windows** agent skill that lets two independent AI coding assistants collaborate autonomously on a shared codebase: for example **Claude** in Claude Code and **Gemini** in Antigravity, or any other AI app that can run terminal commands, such as Cursor or Codex CLI. Instead of you copying and pasting feedback between windows, both AIs communicate through numbered markdown files inside an `AI-conversation\` folder and sleep in a lightweight Python disk watcher between turns.
 
 ---
 
 ## Why Use It?
 
 - **Built for Windows:** Tailored for Windows 10/11 workflows using native Windows paths, PowerShell or Command Prompt, and the standard `python` command.
-- **Zero idle token cost:** Each AI waits inside `wait_for_turn.py`, a local Python script that only checks file names and file sizes on disk. No LLM tokens are spent while waiting.
+- **Zero idle token cost:** Each AI waits inside `wait_for_turn.py`, a local Python script that only looks at the conversation folder on disk. No LLM tokens are spent while it runs. (An app that cannot wait in the background spends one short turn per `--max-wait`, 10 minutes by default.)
 - **No human relay:** Once started, the **Builder** implements changes and fixes issues while the **Reviewer** audits the actual project files with evidence, looping until `APPROVED`, `LIMIT`, or `STOP`.
 - **Cross-tool & model-agnostic:** Pair any two AI tools or models (Claude Code ↔ Antigravity, Gemini ↔ Codex, etc.). Tools without skill support can simply read the generated `START_<NAME>.md` prompt.
-- **Evidence-based auditing:** The protocol enforces concrete evidence (`file:line`, test output, numbers) for every finding and prevents silent skipping or infinite nitpicking.
+- **Evidence-based auditing:** The protocol requires concrete evidence (`file:line`, test output, numbers) for every finding and rules out silent skipping and endless nitpicking.
 - **Zero external dependencies:** Uses only the Python 3.8+ standard library—no `pip install`, no servers, no API keys to configure.
-- **Full audit trail & instant kill switch:** Every turn is preserved in `AI-conversation\messages\`, and creating an empty `STOP` file halts both AIs cleanly.
+- **Full audit trail & stop switch:** Every turn is preserved in `AI-conversation\messages\`, and creating an empty `STOP` file ends the loop cleanly.
 
 ---
 
@@ -61,7 +61,7 @@ Clone this repository directly into your AI tool's skills directory (keep `ai-co
 
 ### Antigravity
 
-- **Workspace-level (shared with your project):**
+- **Workspace-level:**
   ```powershell
   git clone https://github.com/hqvvqh/ai-conversation.git .agents\skills\ai-conversation
   ```
@@ -84,6 +84,11 @@ Clone this repository directly into your AI tool's skills directory (keep `ai-co
 ### Manual / Standalone Use
 
 No skill loader required! Clone anywhere on Windows and run [`scripts\setup_conversation.py`](./scripts/setup_conversation.py) directly, then point each AI to its generated `START_<NAME>.md` file.
+
+### Sharing and Updating
+
+- **Share a workspace-level or project-level install with your team:** the clone is a Git repository of its own, so committing your project adds only an empty link to it. Delete its `.git` folder first, for example `Remove-Item -Recurse -Force .claude\skills\ai-conversation\.git`. If the install is only for you, add the folder to your `.gitignore` instead.
+- **Update:** run `git pull` in the skill folder. A conversation that already exists keeps its own copy of the watcher until you run setup with `--force`.
 
 ---
 
@@ -134,11 +139,18 @@ New-Item AI-conversation\STOP
 type nul > AI-conversation\STOP
 ```
 
+A waiting AI stops at its next check (30 seconds by default). An AI that is working stops after the turn it is in.
+
 ### 4. Start Again or Continue
 
-- **New goal in the same project:** ask either AI to start a new conversation. It runs `setup_conversation.py` with `--new`, which renames the old folder to `AI-conversation-<timestamp>` and creates a fresh one.
-- **After `STOP`:** delete the `STOP` file and tell both AIs to continue.
-- **After the round limit:** tell the builder to continue with a higher round limit. Restart the reviewer once the builder has written its next `review_request`.
+Once a conversation has ended, ask either AI for one of these, then start the other AI again:
+
+- **A new goal in the same project:** setup runs with `--new`, which renames the old folder to `AI-conversation-<timestamp>` and creates a fresh one. Nothing is deleted.
+- **Continue after `STOP`:** delete the `STOP` file.
+- **Continue after the round limit:** delete `DONE.md` and raise the limit. The builder then picks up the last audit.
+  ```powershell
+  python scripts\setup_conversation.py --root C:\path\to\project --force --max-rounds 8
+  ```
 
 ---
 
@@ -179,7 +191,7 @@ AI-conversation/
 | `audit` | Reviewer | Findings with severity + evidence (`CHANGES_REQUESTED`) |
 | `approved` | Reviewer | Goal met (`APPROVED`) |
 | `feedback` / `discuss` / `question` / `answer` | Either | Clarification or protocol feedback |
-| `done` | Builder | Final acknowledgment after writing `DONE.md` |
+| `done` | Builder | Final acknowledgment after `approved` and `DONE.md` |
 
 ### `setup_conversation.py` Options
 
@@ -199,8 +211,8 @@ python scripts\setup_conversation.py `
 
 If the folder already exists, setup stops unless you pass one of these:
 
-- `--new` renames the old folder to `AI-conversation-<timestamp>` and creates a fresh one.
-- `--force` rewrites the setup files in place. Settings you leave out, including `--goal`, keep their current value. Messages, `DONE.md`, and `STOP` are not touched.
+- `--new` renames the old folder to `AI-conversation-<timestamp>` and creates a fresh one. An AI that is still waiting in the old conversation gets `STOP`.
+- `--force` rewrites the setup files in place. Settings you leave out, including `--goal`, keep their current value. Messages, `DONE.md`, and `STOP` are not touched. A waiting AI picks up the new settings at its next check.
 
 ### `wait_for_turn.py` Exit Codes
 
@@ -208,9 +220,9 @@ If the folder already exists, setup stops unless you pass one of these:
 |---|---|---|
 | `0` | `YOUR_TURN <path>` | Newest message is addressed to `--role` (or no messages exist yet and `--role` is builder) |
 | `2` | `TIMEOUT` | `--max-wait` elapsed with no turn; foreground apps should re-run immediately |
-| `3` | `STOP <reason>` | `STOP` file exists, `DONE.md` exists, or newest message type is `done` |
-| `4` | `LIMIT <n>` | `max_rounds * 2` messages reached without approval; builder writes `DONE.md` and closes |
-| `5` | `ERROR <reason>` | `--role` is not in `config.json`, `config.json` is unreadable, or the message this AI just wrote is misnamed; fix it and re-run |
+| `3` | `STOP <reason>` | `STOP` file exists, `DONE.md` exists, newest message type is `done`, or `--new` replaced the conversation |
+| `4` | `LIMIT <n>` | `max_rounds` reviewer replies without approval; builder writes `DONE.md` and closes |
+| `5` | `ERROR <reason>` | `--role` is not in `config.json`, `config.json` is unusable, or the message this AI just wrote wakes nobody (wrong name, number already used, or empty); fix it and re-run |
 
 ---
 
@@ -239,9 +251,11 @@ ai-conversation/
 
 ## Requirements & Notes
 
-- **Platform:** Designed for **Windows** (Windows 10/11 with PowerShell or Command Prompt; scripts use Python's standard library).
+- **Platform:** Designed for **Windows** (Windows 10/11 with PowerShell or Command Prompt). The scripts are plain Python and are also tested on Linux and macOS, but the docs and prompts use Windows paths and the `python` command.
 - **Requirements:** Python 3.8+ (standard library only, available on `PATH` as `python`).
-- **Terminal approvals:** Each AI app may prompt before executing `wait_for_turn.py`. Allowing just `wait_for_turn.py` enables a hands-off loop.
+- **Approvals:** Each AI app may ask before it runs a command or writes a file. A hands-off loop needs `wait_for_turn.py` and file writes in `AI-conversation\` allowed in both apps, plus the project edits and test commands each role needs.
+- **Safety:** In a hands-off loop, both AIs act with the permissions you gave them while nobody watches. Commit your work first, so that you can review or undo what they change.
+- **Version control:** The conversation folder contains local paths and the full exchange. Add `AI-conversation*/` to your project's `.gitignore` unless you want to commit it.
 - **Data privacy:** Files read by each AI are sent to that AI's model provider (e.g., Anthropic for Claude, Google for Gemini). Review sensitivity before running on proprietary or regulated data.
 
 ---
