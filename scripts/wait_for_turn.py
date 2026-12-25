@@ -39,10 +39,22 @@ def error(reason: str) -> int:
     return 5
 
 
-def messages(names: tuple) -> list:
+def read_config(retry: bool = True) -> dict:
+    """Read config.json. Setup may be writing it right now, so try twice before giving up."""
+    try:
+        # utf-8-sig: Windows PowerShell 5.1 puts a BOM in front of the UTF-8 files it writes
+        return json.loads((CONV / "config.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        if not retry:
+            raise
+    time.sleep(2)
+    return read_config(retry=False)
+
+
+def messages(files: list, names: tuple) -> list:
     """Valid messages, oldest first. The recipient must be in names and not be the sender."""
     out = []
-    for f in MSG_DIR.glob("*.md"):
+    for f in files:
         m = NAME_RE.match(f.name)
         if m:
             sender, to, type_ = (g.lower() for g in m.groups()[1:])
@@ -51,11 +63,10 @@ def messages(names: tuple) -> list:
     return sorted(out)
 
 
-def misnamed(msgs: list) -> list:
+def misnamed(files: list, msgs: list) -> list:
     """Numbered files that wake nobody: a bad name, or the number of the message they answer."""
     last = msgs[-1] if msgs else None
-    bad = [f.name for f in MSG_DIR.glob("[0-9]*")
-           if int(re.match("[0-9]+", f.name).group()) > (last.num if last else 0)]
+    bad = [f.name for f in files if int(re.match("[0-9]+", f.name).group()) > (last.num if last else 0)]
     return sorted(bad + [m.path.name for m in msgs if m.num == last.num and m.sender == last.to])
 
 
@@ -64,14 +75,19 @@ def rounds(msgs: list, builder: str) -> int:
     return sum(m.to == builder for m in msgs)
 
 
+def size(path: Path) -> int:
+    """Size in bytes, or -1 if the file is gone: renamed, or moved away by setup."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return -1
+
+
 def stable(path: Path, wait: float = 1.5) -> bool:
     """True if the file stopped growing, i.e. the other AI finished writing it."""
-    try:
-        size = path.stat().st_size
-        time.sleep(wait)
-        return size > 0 and path.stat().st_size == size
-    except OSError:
-        return False
+    before = size(path)
+    time.sleep(wait)
+    return before > 0 and size(path) == before
 
 
 def stop_reason(msgs: list):
@@ -85,7 +101,7 @@ def stop_reason(msgs: list):
     return None
 
 
-def status(goal: str, msgs: list, builder: str, max_rounds: int) -> None:
+def status(goal: str, msgs: list, bad: list, builder: str, max_rounds: int) -> None:
     print(f"folder   {CONV}")
     print(f"goal     {goal}")
     print(f"messages {len(msgs)}  (rounds {rounds(msgs, builder)} of {max_rounds})")
@@ -94,7 +110,7 @@ def status(goal: str, msgs: list, builder: str, max_rounds: int) -> None:
     else:
         print(f"latest   none  -> turn: {builder} (starts the work)")
     print(f"stopped  {stop_reason(msgs) or 'no'}")
-    for name in misnamed(msgs):
+    for name in bad:
         print(f"misnamed {name}  (wakes nobody until it is renamed)")
 
 
@@ -111,19 +127,21 @@ def main() -> int:
     deadline = time.time() + a.max_wait * 60 if a.max_wait > 0 else None
     created = None
     while True:
-        # Read on every check: setup can change the settings or replace the folder while we wait.
+        # Read all of it on every check: setup can change the settings or replace the folder while we wait.
+        # The file list comes first, so that new messages never meet the config of an old conversation.
+        files = list(MSG_DIR.glob("[0-9]*"))
         try:
-            # utf-8-sig: Windows PowerShell 5.1 puts a BOM in front of the UTF-8 files it writes
-            cfg = json.loads((CONV / "config.json").read_text(encoding="utf-8-sig"))
+            cfg = read_config()
             builder, reviewer = cfg["builder"].lower(), cfg["reviewer"].lower()
             max_rounds = int(cfg.get("max_rounds", 5))
             interval = max(1, a.interval or int(cfg.get("interval_seconds", 30)))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             return error(f"cannot use {CONV / 'config.json'}: {e!r}")
 
-        msgs = messages((builder, reviewer))
+        msgs = messages(files, (builder, reviewer))
+        bad = misnamed(files, msgs)
         if a.status:
-            status(cfg.get("goal", "?"), msgs, builder, max_rounds)
+            status(cfg.get("goal", "?"), msgs, bad, builder, max_rounds)
             return 0
 
         created = created or cfg.get("created")
@@ -136,11 +154,10 @@ def main() -> int:
             return error(f"--role {a.role} is not in config.json (builder: {builder}, reviewer: {reviewer})")
 
         last = msgs[-1] if msgs else None
-        if last and last.to != role and last.path.stat().st_size == 0:  # not for me, so I wrote it
+        if last and last.to != role and size(last.path) == 0:  # not for me, so I wrote it
             return error(f"{last.path.name} is empty, so it wakes nobody. Write your message into it, "
                          f"then run this command again")
         if role == (last.to if last else builder):
-            bad = misnamed(msgs)
             if bad:
                 return error(f"{', '.join(bad)} wakes nobody. A message is named NNNN-<from>-to-<to>-<type>.md: "
                              f"NNNN is the newest number + 1, the names are {builder} and {reviewer}, "

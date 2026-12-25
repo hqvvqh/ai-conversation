@@ -1,10 +1,15 @@
+import contextlib
+import importlib.util
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SETUP_SCRIPT = REPO_ROOT / "scripts" / "setup_conversation.py"
@@ -233,6 +238,31 @@ class WaitForTurnTests(unittest.TestCase):
         res = run_py(SETUP_SCRIPT, "--root", str(self.project), *args)
         self.assertEqual(res.returncode, 0, res.stderr)
 
+    def watch(self, role: str, *meanwhile) -> str:
+        """Output of role's watcher if meanwhile[0] happens during its first pause, [1] during the next, ...
+
+        It runs in this process, so that each change comes at an exact moment and not by luck.
+        """
+        spec = importlib.util.spec_from_file_location("wait_for_turn", self.wait_script)
+        watcher = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(watcher)
+        steps = [*meanwhile, *[lambda: None] * 5]
+
+        def pause(_seconds):
+            self.assertTrue(steps, "the watcher is still waiting")
+            steps.pop(0)()
+
+        watcher.time = types.SimpleNamespace(time=time.time, sleep=pause)
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["wait_for_turn.py", "--role", role]), contextlib.redirect_stdout(out):
+            watcher.main()
+        out.seek(0)
+        return out.read()
+
+    def start_new_conversation(self) -> None:
+        time.sleep(1)  # config.json has the creation time in seconds, and it tells the two conversations apart
+        self.setup_again("--new", "--goal", "Second goal")
+
     def test_initial_turns_and_status(self):
         status = run_py(self.wait_script, "--status")
         self.assertEqual(status.returncode, 0)
@@ -325,27 +355,46 @@ class WaitForTurnTests(unittest.TestCase):
         msg.rename(self.messages / "0001-claude-to-codex-review_request.md")
         self.assertTrue(self.check("codex").stdout.startswith("YOUR_TURN"))
 
-    def test_waiting_watcher_follows_what_setup_changes(self):
-        def start_waiting() -> subprocess.Popen:
-            proc = subprocess.Popen([sys.executable, str(self.wait_script), "--role", "claude"],
-                                    stdout=subprocess.PIPE, encoding="utf-8")
-            time.sleep(3)  # long enough to be past its first look
-            return proc
-
+    def test_waiting_watcher_picks_up_changed_settings(self):
         self.setup_again("--force", "--max-rounds", "1")
         self.write("0001-claude-to-gemini-review_request")
-        waiting = start_waiting()
-        self.setup_again("--force", "--max-rounds", "2")
-        self.write("0002-gemini-to-claude-audit")
-        out = waiting.communicate(timeout=30)[0]
+
+        def raise_the_limit():
+            self.setup_again("--force", "--max-rounds", "2")
+            self.write("0002-gemini-to-claude-audit")
+
+        out = self.watch("claude", raise_the_limit)
         self.assertTrue(out.startswith("YOUR_TURN"), out)
 
-        self.write("0003-claude-to-gemini-review_request")
-        waiting = start_waiting()
-        self.setup_again("--new", "--goal", "Second goal")
-        out = waiting.communicate(timeout=30)[0]
+    def test_waiting_watcher_stops_when_a_new_conversation_starts(self):
+        self.write("0001-claude-to-gemini-review_request")
+        out = self.watch("claude", self.start_new_conversation)
         self.assertTrue(out.startswith("STOP"), out)
-        self.assertEqual(waiting.returncode, 3)
+
+    def test_half_written_config_is_read_again(self):
+        self.write("0001-claude-to-gemini-review_request")
+        config = self.conv / "config.json"
+        text = config.read_text(encoding="utf-8")
+        config.write_text("", encoding="utf-8")
+        out = self.watch("gemini", lambda: config.write_text(text, encoding="utf-8"))
+        self.assertTrue(out.startswith("YOUR_TURN"), out)
+
+    def test_check_while_setup_has_moved_the_old_folder_away(self):
+        self.write("0001-claude-to-gemini-review_request")
+        out = self.watch("claude", lambda: self.conv.rename(self.project / "old"), self.start_new_conversation)
+        self.assertTrue(out.startswith("STOP"), out)
+
+    def test_folder_replaced_right_after_config_was_read(self):
+        def replace_folder(text):
+            read.stop()
+            self.start_new_conversation()
+            return json.loads(text)
+
+        self.write("0001-claude-to-gemini-review_request")
+        read = mock.patch("json.loads", side_effect=replace_folder)
+        self.addCleanup(mock.patch.stopall)
+        out = self.watch("claude", read.start)
+        self.assertTrue(out.startswith("STOP"), out)
 
     def test_max_wait_is_not_stretched_by_the_interval(self):
         start = time.time()
