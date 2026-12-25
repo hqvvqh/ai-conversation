@@ -337,12 +337,14 @@ class WaitForTurnTests(unittest.TestCase):
         waiting = start_waiting()
         self.setup_again("--force", "--max-rounds", "2")
         self.write("0002-gemini-to-claude-audit")
-        self.assertTrue(waiting.communicate(timeout=30)[0].startswith("YOUR_TURN"))
+        out = waiting.communicate(timeout=30)[0]
+        self.assertTrue(out.startswith("YOUR_TURN"), out)
 
         self.write("0003-claude-to-gemini-review_request")
         waiting = start_waiting()
         self.setup_again("--new", "--goal", "Second goal")
-        self.assertTrue(waiting.communicate(timeout=30)[0].startswith("STOP"))
+        out = waiting.communicate(timeout=30)[0]
+        self.assertTrue(out.startswith("STOP"), out)
         self.assertEqual(waiting.returncode, 3)
 
     def test_max_wait_is_not_stretched_by_the_interval(self):
